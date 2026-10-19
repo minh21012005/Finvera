@@ -165,6 +165,12 @@ class AnalystConversationServiceTests {
         assertThat(meterRegistry.find("finvera.analyst.conversation.list").timer()).isNotNull();
         assertThat(meterRegistry.find("finvera.analyst.conversation.read").timer()).isNotNull();
         assertThat(service.rename(OWNER, conversationId, "  My research  ").title()).isEqualTo("My research");
+        UUID exchangeToDelete = newestPage.items().getFirst().id();
+        service.deleteExchange(OWNER, conversationId, exchangeToDelete);
+        assertThat(meterRegistry.find("finvera.analyst.conversation.exchange.deleted").counter()).isNotNull();
+        var pageAfterDelete = service.read(OWNER, conversationId, null, 10);
+        assertThat(pageAfterDelete.items()).extracting(item -> item.sequenceNo()).containsExactly(1L);
+
         service.delete(OWNER, conversationId);
         assertThat(meterRegistry.find("finvera.analyst.conversation.context.included").counter()).isNotNull();
         assertThat(meterRegistry.find("finvera.analyst.conversation.deleted").counter()).isNotNull();

@@ -4,7 +4,7 @@ import { ConversationSidebar } from './ConversationSidebar';
 import { ConversationTranscript } from './ConversationTranscript';
 import { SupportedToolsModal } from './SupportedToolsModal';
 import {
-  deleteConversation, getConversationExchanges, listConversations, renameConversation,
+  deleteConversation, deleteConversationExchange, getConversationExchanges, listConversations, renameConversation,
   streamConversationAsk, type ConversationExchange, type ConversationSummary,
 } from '../api/analyst';
 
@@ -144,6 +144,18 @@ export const ConversationAnalyst: React.FC = () => {
     }
   };
 
+  const handleDeleteExchange = async (exchangeId: string) => {
+    if (!selectedId) return;
+    try {
+      await deleteConversationExchange(selectedId, exchangeId);
+      setExchanges((old) => old.filter((x) => x.id !== exchangeId));
+      await loadList(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không thể xóa lượt trao đổi');
+      throw e;
+    }
+  };
+
   return (
     <>
       <div className="flex flex-col gap-4 lg:flex-row">
@@ -202,6 +214,7 @@ export const ConversationAnalyst: React.FC = () => {
             onLoadOlder={() => void loadOlder()}
             onOpenTools={() => setToolsModalOpen(true)}
             onSelectQuery={handleSelectPrompt}
+            onDeleteExchange={handleDeleteExchange}
           />
 
           {/* Chatbot Input Container (ChatGPT / Gemini style) */}

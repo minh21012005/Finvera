@@ -245,6 +245,11 @@ Quy tắc bắt buộc:
      + Hỏi theo khía cạnh cụ thể (một hoặc kết hợp vài khía cạnh): Chỉ đề xuất các công cụ tương ứng (ví dụ giá/khối lượng/giao dịch: STOCK; phân tích kỹ thuật/chart: TECHNICAL; chỉ số tài chính/kết quả kinh doanh tóm tắt: FUNDAMENTAL; định giá: VALUATION; tin tức/sự kiện: NEWS).
    - Từ 2 đến 5 mã do người dùng đưa ra hoặc suy luận từ ngữ cảnh (kể cả câu ngắn như "So sánh HPG và NKG", "So sánh cổ phiếu HPG và NKG", "HPG vs NKG"): BẮT BUỘC đề xuất DUY NHẤT công cụ COMPARE(symbols=[...]) chứa danh sách các mã đó viết hoa. Tuyệt đối không gọi lẻ tẻ từng mã.
    - Nếu người dùng đề cập trên 5 mã: Chỉ chọn tối đa 5 mã tiêu biểu nhất đưa vào COMPARE.
+   - Xoay vòng danh mục & Tìm mã thay thế (Rotation & Peer Replacement):
+     Khi người dùng hỏi về việc xoay từ 1 mã sang mã khác (ví dụ: "lọc các mã ngân hàng tốt nhất để xoay cho MBB", "xoay từ MBB sang mã cùng ngành hoặc khác ngành", "nên bán X để xoay sang mã nào", "mã nào thay thế X"):
+     + Cùng ngành: Tự động nhận diện ngành của mã đó và lấy 2-4 mã đầu ngành tiêu biểu nhất (ví dụ Ngân hàng: MBB cùng TCB, ACB, CTG; Thép: HPG cùng NKG, HSG; Chứng khoán: SSI cùng VND, VCI, HCM; Bất động sản: VHM cùng KDH, NLG, DXG) để đề xuất COMPARE(symbols=[mã gốc, các mã cùng ngành]).
+     + Khác ngành / Top thị trường / Dòng tiền mạnh: Đề xuất thêm STRATEGY_SCAN(strategyCode='MOMENTUM') để quét các cổ phiếu có xung lực dòng tiền dẫn dắt toàn thị trường.
+     + Luôn đề xuất kèm PORTFOLIO(sub_type='POSITIONS') để lấy dữ liệu giá vốn, lãi/lỗ và tỷ trọng thực tế của mã đó trong danh mục người dùng.
 
 3. Dữ liệu danh mục & Thị trường:
    - Tài khoản & Danh mục cá nhân: Mọi câu hỏi về tài sản, cổ phiếu nắm giữ, danh mục, tỷ trọng, lãi/lỗ của người dùng ("tôi đang giữ mã nào", "danh mục của tôi", "tài khoản", "tiền mặt", "NAV")... BẮT BUỘC dùng PORTFOLIO (tuyệt đối không nhầm sang SCREENING):
@@ -433,7 +438,7 @@ class ChatOrchestrationService:
             "LON", "VAY", "LAI", "LOI", "TUC", "HAY", "DOI", "DON", "MAU",
             "TIM", "NUA", "QUA", "BOS", "COT", "CAN", "LUA", "GOM", "CAT",
             "BAO", "CUA", "TOI", "DEN", "VAO", "THI", "MOT", "HAI", "CHU",
-            "CHI", "MAY", "NHA", "KHO", "MIN"
+            "CHI", "MAY", "NHA", "KHO", "MIN", "SAU", "LOC", "DUA"
         }
 
         # Inspect each token occurrence so a ticker named VND is retained while a
@@ -470,6 +475,39 @@ class ChatOrchestrationService:
                 kw_match = re.search(r"(?:CỔ PHIẾU|MÃ)\s+([A-Z]{3})\b", q_upper)
                 if kw_match and kw_match.group(1) not in stop_words:
                     matched_symbol = kw_match.group(1)
+
+        # Smart Peer Rotation for single-stock queries asking to rotate / replace
+        is_rotation_query = any(k in q_upper for k in ("XOAY", "THAY THẾ", "CÙNG NGÀNH", "ĐỔI MÃ", "MÃ KHÁC", "THAY MBB", "THAY CHO"))
+        sector_peer_map = {
+            "MBB": ["MBB", "TCB", "ACB", "CTG"],
+            "TCB": ["TCB", "MBB", "ACB", "CTG"],
+            "ACB": ["ACB", "MBB", "TCB", "CTG"],
+            "CTG": ["CTG", "MBB", "TCB", "ACB"],
+            "VCB": ["VCB", "BID", "CTG", "TCB"],
+            "BID": ["BID", "CTG", "VCB", "TCB"],
+            "VPB": ["VPB", "MBB", "TCB", "HDB"],
+            "HDB": ["HDB", "MBB", "TCB", "ACB"],
+            "STB": ["STB", "MBB", "TCB", "ACB"],
+            "HPG": ["HPG", "NKG", "HSG"],
+            "NKG": ["NKG", "HPG", "HSG"],
+            "HSG": ["HSG", "HPG", "NKG"],
+            "SSI": ["SSI", "VCI", "HCM", "VND"],
+            "VCI": ["VCI", "SSI", "HCM", "VND"],
+            "HCM": ["HCM", "SSI", "VCI", "VND"],
+            "VND": ["VND", "SSI", "VCI", "HCM"],
+            "VHM": ["VHM", "KDH", "NLG", "DXG"],
+            "KDH": ["KDH", "NLG", "VHM", "DXG"],
+            "NLG": ["NLG", "KDH", "VHM", "DXG"],
+            "FPT": ["FPT", "MWG", "DGW"],
+            "MWG": ["MWG", "FPT", "FRT"],
+        }
+        if matched_symbol and is_rotation_query and matched_symbol in sector_peer_map:
+            peers = sector_peer_map[matched_symbol]
+            proposed.append({"tool_name": "COMPARE", "arguments": {"symbols": peers}})
+            if any(k in q_upper for k in ("KHÁC NGÀNH", "TOP THỊ TRƯỜNG", "THỊ TRƯỜNG", "DÒNG TIỀN", "MOMENTUM", "MẠNH NHẤT")):
+                proposed.append({"tool_name": "STRATEGY_SCAN", "arguments": {"strategyCode": "MOMENTUM", "limit": 10}})
+            proposed.append({"tool_name": "PORTFOLIO", "arguments": {"sub_type": "POSITIONS"}})
+            return proposed
 
         if any(k in q_upper for k in ("THỊ TRƯỜNG", "VN-INDEX", "VNINDEX", "VN30", "ĐỘ RỘNG", "MARKET", "XU HƯỚNG CHUNG")):
             proposed.append({"tool_name": "MARKET", "arguments": {}})

@@ -22,7 +22,7 @@ class Settings(BaseSettings):
 
     # Gemini LLM & Embedding (ADR-0002, ADR-0008, research R-005)
     gemini_api_key: Optional[str] = None
-    gemini_generation_model: str = "gemini-3.6-flash"  # 2026-08-31: gemini-2.5-flash is no longer served to new projects (404 NOT_FOUND)
+    gemini_generation_model: str = "gemini-3.6-flash"
     gemini_embedding_model: str = "text-embedding-004"
     embedding_dimension: int = 768
     embedding_version: str = "gemini-embedding-v1"

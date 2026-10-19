@@ -76,6 +76,9 @@ class AnalystConversationControllerTests {
         mvc.perform(delete("/api/v1/analyst/conversations/{id}", CONVERSATION)
                 .with(user("owner-test").roles("OWNER")))
                 .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/v1/analyst/conversations/{id}/exchanges/{exchangeId}", CONVERSATION, UUID.randomUUID())
+                .with(user("owner-test").roles("OWNER")))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -136,6 +139,17 @@ class AnalystConversationControllerTests {
                 null, new ContextWindowInfo("context-window-v1", 0, 0), Instant.now(), Instant.now());
         String json=mapper.writeValueAsString(exchange);
         org.assertj.core.api.Assertions.assertThat(json).contains("\"final\":").doesNotContain("finalResult");
+    }
+
+    @Test
+    void deleteExchangeReturnsNoContentAndDelegatesToService() throws Exception {
+        UUID exchangeId = UUID.randomUUID();
+        when(owners.getAuthenticatedOwnerId()).thenReturn(OWNER);
+        mvc.perform(delete("/api/v1/analyst/conversations/{id}/exchanges/{exchangeId}", CONVERSATION, exchangeId)
+                .with(csrf())
+                .with(user("owner-test").roles("OWNER")))
+                .andExpect(status().isNoContent());
+        org.mockito.Mockito.verify(service).deleteExchange(OWNER, CONVERSATION, exchangeId);
     }
 
     private static ConversationSummary summary() {

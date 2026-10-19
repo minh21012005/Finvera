@@ -55,4 +55,9 @@ public class AnalystConversationController {
         service.delete(owners.getAuthenticatedOwnerId(), conversationId);
         return ResponseEntity.noContent().build();
     }
+    @DeleteMapping("/{conversationId}/exchanges/{exchangeId}")
+    public ResponseEntity<Void> deleteExchange(@PathVariable UUID conversationId, @PathVariable UUID exchangeId) {
+        service.deleteExchange(owners.getAuthenticatedOwnerId(), conversationId, exchangeId);
+        return ResponseEntity.noContent().build();
+    }
 }

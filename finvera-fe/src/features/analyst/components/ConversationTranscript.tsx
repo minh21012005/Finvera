@@ -18,6 +18,7 @@ import {
   BookOpen,
   ChevronDown,
   ChevronUp,
+  Trash2,
 } from 'lucide-react';
 
 interface Props {
@@ -29,6 +30,7 @@ interface Props {
   onLoadOlder: () => void;
   onOpenTools?: () => void;
   onSelectQuery?: (query: string, symbol?: string) => void;
+  onDeleteExchange?: (exchangeId: string) => Promise<void>;
 }
 
 const vietnameseTime = (value: string) =>
@@ -165,7 +167,23 @@ export const ConversationTranscript: React.FC<Props> = ({
   onLoadOlder,
   onOpenTools,
   onSelectQuery,
-}) => (
+  onDeleteExchange,
+}) => {
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const handleDelete = async (exchangeId: string) => {
+    if (!onDeleteExchange || deletingId) return;
+    setDeletingId(exchangeId);
+    try {
+      await onDeleteExchange(exchangeId);
+      setConfirmDeleteId(null);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  return (
   <section
     aria-label="Nội dung hội thoại"
     aria-live="polite"
@@ -280,21 +298,36 @@ export const ConversationTranscript: React.FC<Props> = ({
           const isProcessing = exchange.status === 'PROCESSING';
           const isFailedOrCancelled =
             exchange.status === 'FAILED' || exchange.status === 'CANCELLED';
+          const isFallback =
+            final?.synthesisMode === 'OFFLINE_TEMPLATE' ||
+            Boolean(final?.answer && final.answer.includes('(Mô hình AI tạm thời không khả dụng'));
 
           return (
             <article key={exchange.id} className="space-y-4">
               {/* User question bubble */}
               <div className="flex justify-end items-start gap-2.5">
-                <div className="max-w-[85%] rounded-2xl bg-gradient-to-r from-slate-900/90 to-indigo-950/60 border border-indigo-900/40 px-4 py-3 text-sm text-slate-100 shadow-lg">
+                <div className="max-w-[85%] rounded-2xl bg-gradient-to-r from-slate-900/90 to-indigo-950/60 border border-indigo-900/40 px-4 py-3 text-sm text-slate-100 shadow-lg group relative">
                   <div className="flex items-center justify-between gap-3 mb-1">
                     <span className="text-[11px] font-bold text-indigo-400 uppercase tracking-wide">
                       Bạn
                     </span>
-                    {exchange.symbol && (
-                      <span className="rounded bg-indigo-900/70 border border-indigo-700/60 px-1.5 py-0.5 text-[11px] font-mono font-bold text-indigo-300">
-                        #{exchange.symbol}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-2">
+                      {exchange.symbol && (
+                        <span className="rounded bg-indigo-900/70 border border-indigo-700/60 px-1.5 py-0.5 text-[11px] font-mono font-bold text-indigo-300">
+                          #{exchange.symbol}
+                        </span>
+                      )}
+                      {onDeleteExchange && !isProcessing && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(exchange.id)}
+                          title="Xóa lượt tin nhắn này"
+                          className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-400 p-0.5 transition-opacity"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <p className="whitespace-pre-wrap leading-relaxed">{exchange.question}</p>
                 </div>
@@ -311,14 +344,70 @@ export const ConversationTranscript: React.FC<Props> = ({
                 <div className="max-w-[92%] flex-1 rounded-2xl border border-slate-800 bg-slate-950/70 backdrop-blur-sm p-4 text-sm text-slate-200 shadow-xl">
                   {/* Status header */}
                   <div className="flex items-center justify-between pb-2 mb-3 border-b border-slate-800/80">
-                    <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                      {isProcessing && <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />}
-                      {stateLabel[exchange.status]}
-                    </span>
-                    <span className="text-[10px] font-mono text-slate-500">
-                      FINVERA HYBRID RAG
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                        {isProcessing && <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />}
+                        {stateLabel[exchange.status]}
+                      </span>
+                      {isFallback && (
+                        <span className="rounded bg-amber-950/80 border border-amber-800/60 px-1.5 py-0.5 text-[10px] text-amber-300 font-medium">
+                          Mẫu dự phòng
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-mono text-slate-500">
+                        FINVERA HYBRID RAG
+                      </span>
+                      {onDeleteExchange && !isProcessing && (
+                        confirmDeleteId === exchange.id ? (
+                          <div className="flex items-center gap-1.5 bg-rose-950/90 border border-rose-800/80 rounded-md px-2 py-0.5 text-[11px] text-rose-200 shadow-md">
+                            <span>Xác nhận xóa?</span>
+                            <button
+                              type="button"
+                              onClick={() => void handleDelete(exchange.id)}
+                              disabled={deletingId === exchange.id}
+                              className="text-rose-400 font-bold hover:text-rose-300 px-1"
+                            >
+                              {deletingId === exchange.id ? 'Đang xóa...' : 'Có'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="text-slate-400 hover:text-slate-200 px-1"
+                            >
+                              Hủy
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(exchange.id)}
+                            title="Xóa lượt hội thoại này khỏi lịch sử"
+                            className="text-slate-500 hover:text-rose-400 hover:bg-rose-950/40 p-1 rounded transition-colors"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )
+                      )}
+                    </div>
                   </div>
+
+                  {/* Fallback Banner */}
+                  {isFallback && (
+                    <div className="mb-3 px-3 py-2 rounded-xl bg-amber-950/30 border border-amber-800/40 text-amber-300 text-xs flex items-center justify-between gap-2">
+                      <span>Lượt trả lời này được lập theo mẫu thô do mô hình bận. Bạn có thể xóa để làm sạch lịch sử và hỏi lại.</span>
+                      {onDeleteExchange && !isProcessing && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(exchange.id)}
+                          className="shrink-0 text-amber-400 hover:text-amber-200 underline text-[11px] font-medium"
+                        >
+                          Xóa lượt này
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   {/* Streaming output */}
                   {isProcessing && exchange.id === streamedExchangeId && streamedText && (
@@ -391,4 +480,6 @@ export const ConversationTranscript: React.FC<Props> = ({
       </div>
     </div>
   </section>
-);
+  );
+};
+

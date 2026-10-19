@@ -47,29 +47,59 @@ class GeminiGenerationAdapter:
         for chunk in self._offline_stream(prompt):
             yield chunk
 
+    @property
+    def candidate_models(self) -> List[str]:
+        models = [self.model]
+        for m in ("gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.6-flash"):
+            if m not in models:
+                models.append(m)
+        return models
+
     async def generate_stream_raw(
         self,
         prompt: str,
         system_instruction: Optional[str] = None,
     ) -> AsyncIterator[str]:
-        """Q-51: one quota-aware retry (provider's own retryDelay, bounded) before failing over."""
-        try:
-            async for chunk in self._generate_stream_raw_once(prompt, system_instruction):
-                yield chunk
-            return
-        except Exception as e:  # noqa: BLE001 - decide on the provider's own retry hint
-            delay = quota_retry_delay_seconds(e)
-            if delay is None:
-                raise
-            logger.info("Gemini quota hit during synthesis; retrying once in %.0fs", delay)
-            await asyncio.sleep(delay)
-        async for chunk in self._generate_stream_raw_once(prompt, system_instruction):
-            yield chunk
+        """Q-51: one quota-aware retry or multi-model fallback before failing over."""
+        last_error = None
+        for model_name in self.candidate_models:
+            yielded_any = False
+            try:
+                async for chunk in self._generate_stream_raw_once(prompt, system_instruction, model=model_name):
+                    yielded_any = True
+                    yield chunk
+                return
+            except Exception as e:
+                last_error = e
+                if yielded_any:
+                    raise
+                delay = quota_retry_delay_seconds(e)
+                if delay is not None:
+                    logger.info("Gemini stream (%s) hit transient error; retrying once in %.0fs", model_name, delay)
+                    await asyncio.sleep(delay)
+                    try:
+                        async for chunk in self._generate_stream_raw_once(prompt, system_instruction, model=model_name):
+                            yielded_any = True
+                            yield chunk
+                        return
+                    except Exception as retry_err:
+                        last_error = retry_err
+                        if yielded_any:
+                            raise
+                logger.warning(
+                    "Gemini generation with %s failed (%s); trying fallback model if available...",
+                    model_name,
+                    last_error,
+                )
+        if last_error:
+            raise last_error
+        raise RuntimeError("No candidate Gemini model succeeded")
 
     async def _generate_stream_raw_once(
         self,
         prompt: str,
         system_instruction: Optional[str] = None,
+        model: Optional[str] = None,
     ) -> AsyncIterator[str]:
         """
         Streams generated text deltas from the real online provider only — raises on
@@ -89,7 +119,7 @@ class GeminiGenerationAdapter:
 
         def _open_stream():
             return self._client.models.generate_content_stream(
-                model=self.model,
+                model=model or self.model,
                 contents=prompt,
                 config=config,
             )
@@ -168,23 +198,36 @@ class GeminiGenerationAdapter:
                 temperature=0.1,
                 tools=[tool],
             )
-            try:
-                response = self._client.models.generate_content(
-                    model=self.model,
-                    contents=prompt,
-                    config=config,
-                )
-            except Exception as first:  # noqa: BLE001 - Q-51: honour the provider's retry hint once
-                delay = quota_retry_delay_seconds(first)
-                if delay is None:
-                    raise
-                logger.info("Gemini quota hit during tool proposal; retrying once in %.0fs", delay)
-                await asyncio.sleep(delay)
-                response = self._client.models.generate_content(
-                    model=self.model,
-                    contents=prompt,
-                    config=config,
-                )
+            response = None
+            for model_name in self.candidate_models:
+                try:
+                    response = self._client.models.generate_content(
+                        model=model_name,
+                        contents=prompt,
+                        config=config,
+                    )
+                    break
+                except Exception as first:  # noqa: BLE001 - Q-51: honour the provider's retry hint once
+                    delay = quota_retry_delay_seconds(first)
+                    if delay is not None:
+                        logger.info("Gemini quota hit for %s during tool proposal; retrying once in %.0fs", model_name, delay)
+                        await asyncio.sleep(delay)
+                        try:
+                            response = self._client.models.generate_content(
+                                model=model_name,
+                                contents=prompt,
+                                config=config,
+                            )
+                            break
+                        except Exception as retry_err:
+                            logger.warning("Tool proposal retry failed for %s: %s; trying next model", model_name, retry_err)
+                            continue
+                    else:
+                        logger.warning("Tool proposal failed for %s: %s; trying next model", model_name, first)
+                        continue
+
+            if not response:
+                return None
 
             function_calls = getattr(response, "function_calls", None)
             if not function_calls:

@@ -337,6 +337,23 @@ public class AnalystConversationService {
         meters.counter("finvera.analyst.conversation.deleted").increment();
     }
 
+    public void deleteExchange(UUID ownerId, UUID conversationId, UUID exchangeId) {
+        transactions.executeWithoutResult(status -> {
+            AnalystConversationEntity conversation=conversations.findOwnedForUpdate(conversationId, ownerId)
+                    .orElseThrow(ConversationNotFoundException::new);
+            AnalystConversationExchangeEntity exchange=exchanges.findByIdAndOwnerId(exchangeId, ownerId)
+                    .filter(e -> e.getConversationId().equals(conversationId))
+                    .orElseThrow(ConversationNotFoundException::new);
+            if (exchange.getStatus() == ConversationExchangeStatus.PROCESSING) {
+                throw new ConversationConflictException("CONVERSATION_BUSY", true);
+            }
+            exchanges.delete(exchange);
+            conversation.touch(clock.instant());
+            conversations.save(conversation);
+        });
+        meters.counter("finvera.analyst.conversation.exchange.deleted").increment();
+    }
+
     private ConversationSummary summary(AnalystConversationEntity c, UUID ownerId) {
         return summary(c, new SummaryStats(exchanges.countByConversationIdAndOwnerId(c.getId(), ownerId),
                 exchanges.existsByConversationIdAndOwnerIdAndStatus(c.getId(), ownerId, ConversationExchangeStatus.PROCESSING)));

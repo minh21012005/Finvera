@@ -171,6 +171,16 @@ export async function deleteConversation(conversationId: string): Promise<void> 
   }
 }
 
+export async function deleteConversationExchange(conversationId: string, exchangeId: string): Promise<void> {
+  const response = await fetch(`/api/v1/analyst/conversations/${conversationId}/exchanges/${exchangeId}`, {
+    method: 'DELETE', credentials: 'same-origin', headers: await csrfHeaders(),
+  });
+  if (!response.ok) {
+    const problem = await response.json().catch(() => ({}));
+    throw new Error(problem.detail || problem.title || `Không thể xóa lượt hội thoại (${response.status})`);
+  }
+}
+
 export async function streamConversationAsk(request: ConversationAskRequest,
   callbacks: ConversationCallbacks, signal?: AbortSignal): Promise<void> {
   let response: Response;
