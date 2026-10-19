@@ -37,6 +37,7 @@ public class AnalystAiClient {
         restClient.post()
                 .uri("/internal/v1/analyst/ask")
                 .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
                 .exchange((req, res) -> {
                     if (!res.getStatusCode().is2xxSuccessful()) {
                         String errorBody = "";
