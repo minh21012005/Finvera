@@ -5,11 +5,10 @@ WORKDIR /app
 # Install uv for fast dependency resolution
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
-# Copy dependencies definitions
-COPY pyproject.toml uv.lock README.md ./
-
-# Install dependencies into system python
-RUN uv pip install --system --no-cache -r pyproject.toml
+# Cài đúng phiên bản đã khoá trong uv.lock (giống môi trường đã test), không resolve lại
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-install-project --no-cache
+ENV PATH="/app/.venv/bin:$PATH"
 
 # Copy application source code
 COPY app/ ./app/
