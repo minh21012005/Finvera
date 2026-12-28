@@ -98,7 +98,7 @@ public class StrategyScanService {
         Map<UUID, List<TechnicalIndicatorResultEntity>> resultsByInstrument = resultRows.stream()
                 .collect(Collectors.groupingBy(TechnicalIndicatorResultEntity::getInstrumentId));
 
-        List<ScanMatch> matches = new ArrayList<>();
+        List<Triggered> triggered = new ArrayList<>();
         int excludedForInsufficientHistory = 0;
 
         for (EquityProfileEntity profile : profiles) {
@@ -143,16 +143,28 @@ public class StrategyScanService {
                 continue;
             }
 
-            var riskContext = riskFactorInputs.build(instrumentId, current.get(IndicatorCode.ATR14),
-                    current.get(IndicatorCode.RELATIVE_VOLUME));
-            RiskAssessment risk = StrategySignalV1.computeRisk(close, eval.levels(), riskContext.inputs());
+            triggered.add(new Triggered(profile, close, eval, latestBar.getTradingDate(),
+                    new RiskFactorInputAssembler.CurrentRiskSnapshots(current.get(IndicatorCode.ATR14),
+                            current.get(IndicatorCode.RELATIVE_VOLUME))));
+        }
+
+        // Lượt 2: dữ liệu rủi ro (250 phiên) chỉ cho các mã đã khớp, lấy bulk một lần thay vì N+1.
+        Map<UUID, RiskFactorInputAssembler.CurrentRiskSnapshots> snapshots = new LinkedHashMap<>();
+        triggered.forEach(t -> snapshots.put(t.profile().getInstrumentId(), t.riskSnapshots()));
+        var riskContexts = riskFactorInputs.buildAll(snapshots);
+
+        List<ScanMatch> matches = new ArrayList<>(triggered.size());
+        for (Triggered t : triggered) {
+            UUID instrumentId = t.profile().getInstrumentId();
+            RiskAssessment risk = StrategySignalV1.computeRisk(t.close(), t.eval().levels(),
+                    riskContexts.get(instrumentId).inputs());
             InstrumentReference instrument = instrumentsById.get(instrumentId);
-            SignalDetail signal = new SignalDetail(strategyCode, StrategySignalV1.RULE_VERSION, eval.direction(),
-                    eval.levels(), risk.overallScore(), risk.riskLevel(), risk.signalStrength(), risk.factors(),
-                    eval.supportingEvidence(), risk.reasonCodes(), latestBar.getTradingDate(), Instant.now());
+            SignalDetail signal = new SignalDetail(strategyCode, StrategySignalV1.RULE_VERSION, t.eval().direction(),
+                    t.eval().levels(), risk.overallScore(), risk.riskLevel(), risk.signalStrength(), risk.factors(),
+                    t.eval().supportingEvidence(), risk.reasonCodes(), t.tradingDate(), Instant.now());
             matches.add(new ScanMatch(
                     instrument != null ? instrument.symbol() : null,
-                    profile.getCompanyNameVi(),
+                    t.profile().getCompanyNameVi(),
                     instrument != null ? instrument.venue() : null,
                     signal));
         }
@@ -220,6 +232,10 @@ public class StrategyScanService {
     }
 
     public record ScanMatch(String symbol, String companyName, String exchange, SignalDetail signal) {
+    }
+
+    private record Triggered(EquityProfileEntity profile, BigDecimal close, EntryEvaluation eval,
+            java.time.LocalDate tradingDate, RiskFactorInputAssembler.CurrentRiskSnapshots riskSnapshots) {
     }
 
     public record ScanResult(StrategyCode strategyCode, List<ScanMatch> matches, int totalMatchCount, int limit,

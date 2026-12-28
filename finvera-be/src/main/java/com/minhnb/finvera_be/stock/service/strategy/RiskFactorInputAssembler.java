@@ -16,9 +16,12 @@ import com.minhnb.finvera_be.stock.repository.EquityDailyBarRepository;
 import com.minhnb.finvera_be.stock.repository.TechnicalIndicatorResultRepository;
 import com.minhnb.finvera_be.stock.repository.TechnicalIndicatorValueRepository;
 import java.math.BigDecimal;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 /**
@@ -53,16 +56,50 @@ class RiskFactorInputAssembler {
     }
 
     RiskContext build(UUID instrumentId, IndicatorSnapshot currentAtr14, IndicatorSnapshot currentRelativeVolume) {
+        return buildAll(Map.of(instrumentId, new CurrentRiskSnapshots(currentAtr14, currentRelativeVolume)))
+                .get(instrumentId);
+    }
+
+    /**
+     * Cùng kết quả với {@link #build} cho từng mã, nhưng lấy dữ liệu bằng truy vấn bulk: lịch sử ATR,
+     * 250 nến và giá trị chỉ báo cho mọi mã cùng lúc, regime đọc một lần. Dùng cho quét toàn thị trường
+     * để tránh N+1 (mỗi mã khớp trước đây tốn 4 truy vấn).
+     */
+    Map<UUID, RiskContext> buildAll(Map<UUID, CurrentRiskSnapshots> snapshotsByInstrument) {
+        if (snapshotsByInstrument.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> ids = List.copyOf(snapshotsByInstrument.keySet());
+        Map<UUID, List<TechnicalIndicatorResultEntity>> atrHistoryByInstrument = technicalResults
+                .findLatestNCurrentByInstrumentIdInAndRuleVersionAndIndicatorCode(ids,
+                        TechnicalIndicatorsV1.RULE_VERSION, "ATR14", TRAILING_RISK_WINDOW)
+                .stream().collect(Collectors.groupingBy(TechnicalIndicatorResultEntity::getInstrumentId));
+        List<UUID> atrResultIds = atrHistoryByInstrument.values().stream().flatMap(List::stream)
+                .map(TechnicalIndicatorResultEntity::getId).toList();
+        Map<UUID, List<TechnicalIndicatorValueEntity>> valuesByResult = atrResultIds.isEmpty() ? Map.of()
+                : technicalValues.findByResultIdIn(atrResultIds).stream()
+                        .collect(Collectors.groupingBy(TechnicalIndicatorValueEntity::getResultId));
+        Map<UUID, List<EquityDailyBarEntity>> barsByInstrument = dailyBars
+                .findLatestNCurrentByInstrumentIdIn(ids, TRAILING_RISK_WINDOW)
+                .stream().collect(Collectors.groupingBy(EquityDailyBarEntity::getInstrumentId));
+        Optional<RegimeAssessmentReference> regimeOpt =
+                referenceData.findCurrentRegimeAssessment(DAILY_STRATEGY_REGIME_BASIS);
+
+        Map<UUID, RiskContext> out = new HashMap<>();
+        snapshotsByInstrument.forEach((instrumentId, snapshots) -> out.put(instrumentId, assemble(
+                snapshots.atr14(), snapshots.relativeVolume(),
+                atrHistoryByInstrument.getOrDefault(instrumentId, List.of()), valuesByResult,
+                barsByInstrument.getOrDefault(instrumentId, List.of()), regimeOpt)));
+        return out;
+    }
+
+    private static RiskContext assemble(IndicatorSnapshot currentAtr14, IndicatorSnapshot currentRelativeVolume,
+            List<TechnicalIndicatorResultEntity> atrHistory, Map<UUID, List<TechnicalIndicatorValueEntity>> valuesByResult,
+            List<EquityDailyBarEntity> barHistory, Optional<RegimeAssessmentReference> regimeOpt) {
         MetricPoint volatility = metricPointFromComponent(currentAtr14, IndicatorComponent.PERCENT_OF_CLOSE);
         MetricPoint atrValue = metricPointFromComponent(currentAtr14, IndicatorComponent.VALUE);
+        MetricPoint trailingAtr = averageValueComponent(atrHistory, valuesByResult);
 
-        List<TechnicalIndicatorResultEntity> atrHistory = technicalResults
-                .findLatestNCurrentByInstrumentIdInAndRuleVersionAndIndicatorCode(List.of(instrumentId),
-                        TechnicalIndicatorsV1.RULE_VERSION, "ATR14", TRAILING_RISK_WINDOW);
-        MetricPoint trailingAtr = averageValueComponent(atrHistory);
-
-        List<EquityDailyBarEntity> barHistory = dailyBars
-                .findLatestNCurrentByInstrumentIdIn(List.of(instrumentId), TRAILING_RISK_WINDOW);
         MetricPoint highestClose = barHistory.isEmpty() ? MetricPoint.unavailable(INPUT_UNAVAILABLE)
                 : barHistory.stream().map(EquityDailyBarEntity::getClosePrice)
                         .filter(java.util.Objects::nonNull)
@@ -72,8 +109,6 @@ class RiskFactorInputAssembler {
 
         MetricPoint liquidity = metricPointFromComponent(currentRelativeVolume, IndicatorComponent.VALUE);
 
-        Optional<RegimeAssessmentReference> regimeOpt =
-                referenceData.findCurrentRegimeAssessment(DAILY_STRATEGY_REGIME_BASIS);
         MetricPoint regime;
         UUID regimeAssessmentId = null;
         if (regimeOpt.isPresent() && regimeOpt.get().score() != null && isUsableRegime(regimeOpt.get().dataStatus())) {
@@ -92,12 +127,13 @@ class RiskFactorInputAssembler {
         return status == DataStatus.CURRENT || status == DataStatus.DELAYED || status == DataStatus.PARTIAL;
     }
 
-    private MetricPoint averageValueComponent(List<TechnicalIndicatorResultEntity> rows) {
+    private static MetricPoint averageValueComponent(List<TechnicalIndicatorResultEntity> rows,
+            Map<UUID, List<TechnicalIndicatorValueEntity>> valuesByResult) {
         if (rows.isEmpty()) {
             return MetricPoint.unavailable(INPUT_UNAVAILABLE);
         }
-        List<UUID> resultIds = rows.stream().map(TechnicalIndicatorResultEntity::getId).toList();
-        List<BigDecimal> values = technicalValues.findByResultIdIn(resultIds).stream()
+        List<BigDecimal> values = rows.stream()
+                .flatMap(r -> valuesByResult.getOrDefault(r.getId(), List.of()).stream())
                 .filter(v -> IndicatorComponent.VALUE.name().equals(v.getComponentCode()) && v.getValue() != null)
                 .map(TechnicalIndicatorValueEntity::getValue)
                 .toList();
@@ -121,5 +157,8 @@ class RiskFactorInputAssembler {
     }
 
     record RiskContext(RiskFactorInputs inputs, UUID regimeAssessmentId) {
+    }
+
+    record CurrentRiskSnapshots(IndicatorSnapshot atr14, IndicatorSnapshot relativeVolume) {
     }
 }
