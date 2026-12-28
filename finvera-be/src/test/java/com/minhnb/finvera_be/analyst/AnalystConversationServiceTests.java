@@ -217,7 +217,7 @@ class AnalystConversationServiceTests {
         service.ask(OWNER, new ConversationAskRequest(null, UUID.randomUUID(), "Interrupted request", null));
         for (int i=0; i<100 && invocations.get()<1; i++) Thread.sleep(20);
         UUID conversationId=service.list(OWNER, null, 20).items().getFirst().id();
-        jdbc.update("update analyst_conversation_exchange set created_at=now()-interval '10 minutes' where conversation_id=?",
+        jdbc.update("update analyst_conversation_exchange set created_at=now()-interval '30 minutes' where conversation_id=?",
                 conversationId);
 
         service.ask(OWNER, new ConversationAskRequest(conversationId, UUID.randomUUID(), "Recovered request", null));

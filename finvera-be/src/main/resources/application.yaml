@@ -59,7 +59,7 @@ finvera:
     internal-api-key: ${FINVERA_ANALYST_INTERNAL_API_KEY:}
     max-tool-calls: ${FINVERA_ANALYST_MAX_TOOL_CALLS:10}
     tool-call-timeout: ${FINVERA_ANALYST_TOOL_CALL_TIMEOUT:10s}
-    ask-timeout: ${FINVERA_ANALYST_ASK_TIMEOUT:60s}
+    ask-timeout: ${FINVERA_ANALYST_ASK_TIMEOUT:600s}
     conversation-context-candidates: ${FINVERA_ANALYST_CONTEXT_CANDIDATES:10}
     conversation-context-included: ${FINVERA_ANALYST_CONTEXT_INCLUDED:5}
     conversation-context-characters: ${FINVERA_ANALYST_CONTEXT_CHARACTERS:12000}

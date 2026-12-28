@@ -42,12 +42,12 @@ class Settings(BaseSettings):
     analyst_max_tool_calls: int = 10
     # Feature 015 / Q-55: sector-basis valuations on the owner's machine measured 8-18 s before the
     # bulk-peer fix and ~1-2 s after; 40 s keeps headroom for full-market universe scans (SCREENING, STRATEGY_SCAN).
-    analyst_tool_call_timeout_seconds: float = 40.0
-    # Whole /analyst/ask budget. Must stay below Spring's ask-timeout + stale grace (60 s + 60 s),
+    analyst_tool_call_timeout_seconds: float = 120.0
+    # Whole /analyst/ask budget. Must stay below Spring's ask-timeout (600 s) and SSE/read timeouts (660 s),
     # or a still-running answer is marked STALE_PROCESSING and its result discarded.
-    analyst_ask_timeout_seconds: float = 90.0
+    analyst_ask_timeout_seconds: float = 540.0
     # One Gemini request (tool proposal, screener conversion, or one synthesis stream).
-    llm_call_timeout_seconds: float = 45.0
+    llm_call_timeout_seconds: float = 120.0
 
     @field_validator("internal_api_key")
     @classmethod

@@ -464,6 +464,10 @@ and Python was rejected because it creates two authorities.
    (`llm_call_timeout_seconds`), retry/fallback exists in one layer only, and the whole
    `/analyst/ask` stream is bounded by `analyst_ask_timeout_seconds` (kept below Spring's
    ask-timeout plus stale grace). Blocking embedding/Qdrant work runs off the event loop.
+   Budgets (owner decision 2026-12-28: a long task must finish rather than lose its result),
+   each layer longer than the one inside it: tool call 120 s, LLM call 120 s, AI ask 540 s,
+   Spring ask-timeout 600 s (+60 s stale grace), Spring SSE and AI read timeout 660 s,
+   nginx proxy read/send 700 s.
 2. Offline templates report a missing value as unavailable, never as `None` or `0`.
 
 **Rationale**: One blocking Gemini call stalled every concurrent request, and the offline

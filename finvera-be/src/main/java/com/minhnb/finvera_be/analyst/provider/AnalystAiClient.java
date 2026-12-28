@@ -24,7 +24,8 @@ public class AnalystAiClient {
     public AnalystAiClient(AnalystProperties properties) {
         var requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(10));
-        requestFactory.setReadTimeout(Duration.ofSeconds(300));
+        // Dài hơn tổng thời gian câu hỏi phía AI (540 s) để không cắt ngang một tác vụ đang chạy.
+        requestFactory.setReadTimeout(Duration.ofSeconds(660));
 
         this.restClient = RestClient.builder()
                 .baseUrl(properties.aiServiceUrl())

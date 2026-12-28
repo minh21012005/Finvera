@@ -45,7 +45,8 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class AnalystConversationService {
     private static final Logger log = LoggerFactory.getLogger(AnalystConversationService.class);
-    private static final long SSE_TIMEOUT_MS = 300_000L;
+    // Dài hơn ask-timeout (600 s) để kết quả cuối kịp lưu và gửi về trình duyệt.
+    private static final long SSE_TIMEOUT_MS = 660_000L;
     private final AnalystConversationRepository conversations;
     private final AnalystConversationExchangeRepository exchanges;
     private final AnalystService analystService;
