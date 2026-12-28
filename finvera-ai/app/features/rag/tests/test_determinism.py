@@ -1,5 +1,6 @@
 import uuid
 import pytest
+from app.core.settings import settings
 from app.infrastructure.llm.embedding import embedding_adapter
 from app.infrastructure.qdrant.collection import qdrant_service
 from app.features.rag.retrieval import retrieve_ranked_chunks, RetrieveRequest
@@ -54,7 +55,7 @@ def test_retrieval_and_reranking_determinism():
                 "document_type": "ANNUAL_REPORT",
                 "publication_date": "2025-03-15",
                 "content_hash": "hash1",
-                "embedding_version": "gemini-embedding-v1",
+                "embedding_version": settings.embedding_version,
             },
         ),
         qmodels.PointStruct(
@@ -69,7 +70,7 @@ def test_retrieval_and_reranking_determinism():
                 "document_type": None,
                 "publication_date": "2025-03-16",
                 "content_hash": "hash2",
-                "embedding_version": "gemini-embedding-v1",
+                "embedding_version": settings.embedding_version,
             },
         ),
     ]

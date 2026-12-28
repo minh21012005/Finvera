@@ -75,7 +75,11 @@ async def test_generation_adapter_raises_on_empty_stream():
     mock_candidate = MagicMock()
     mock_candidate.finish_reason = "SAFETY"
     mock_chunk.candidates = [mock_candidate]
-    mock_client.models.generate_content_stream.return_value = [mock_chunk]
+    async def _stream():
+        yield mock_chunk
+
+    # The adapter uses the SDK's async surface (client.aio), never the blocking one.
+    mock_client.aio.models.generate_content_stream = AsyncMock(return_value=_stream())
     adapter._client = mock_client
 
     with pytest.raises(RuntimeError, match="without yielding text"):

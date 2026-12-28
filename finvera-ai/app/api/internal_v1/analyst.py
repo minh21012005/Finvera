@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from typing import AsyncIterator
@@ -23,11 +24,16 @@ async def sse_event_generator(
     request: OrchestrateAskRequest,
 ) -> AsyncIterator[str]:
     try:
-        async for event in service.orchestrate_stream(request):
-            data_str = json.dumps(event, default=str)
-            yield f"data: {data_str}\n\n"
+        # The whole question is bounded, so it ends before Spring marks it stale (settings note).
+        async with asyncio.timeout(settings.analyst_ask_timeout_seconds):
+            async for event in service.orchestrate_stream(request):
+                data_str = json.dumps(event, default=str)
+                yield f"data: {data_str}\n\n"
     except Exception as e:
-        logger.exception("Error during analyst ask streaming")
+        if isinstance(e, TimeoutError):
+            logger.warning("Analyst ask exceeded %.0fs budget", settings.analyst_ask_timeout_seconds)
+        else:
+            logger.exception("Error during analyst ask streaming")
         error_event = {
             "type": "final",
             "final": {

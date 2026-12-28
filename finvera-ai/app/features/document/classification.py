@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import re
@@ -170,13 +171,16 @@ async def classify_news_article(
             client = genai.Client(api_key=settings.gemini_api_key)
             prompt = CLASSIFICATION_PROMPT.format(headline=headline, body=body_text[:4000])
 
-            response = client.models.generate_content(
-                model=settings.gemini_generation_model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    temperature=0.1,
-                    response_mime_type="application/json",
+            response = await asyncio.wait_for(
+                client.aio.models.generate_content(
+                    model=settings.gemini_generation_model,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        temperature=0.1,
+                        response_mime_type="application/json",
+                    ),
                 ),
+                timeout=settings.llm_call_timeout_seconds,
             )
 
             if response.text:

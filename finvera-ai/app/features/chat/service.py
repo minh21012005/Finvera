@@ -672,25 +672,33 @@ class ChatOrchestrationService:
             seq = call.sequence_no
             data = call.response_data or {}
             if call.tool_name == ToolName.MARKET:
-                vn_val = str(data.get("vnIndexValue", "0"))
-                vn_chg = str(data.get("vnIndexChangePercent", "0"))
-                adv = str(data.get("advancers", 0))
-                dec = str(data.get("decliners", 0))
+                # Missing is not zero: a field the tool did not return is reported as unavailable.
+                vn_val = data.get("vnIndexValue")
+                vn_chg = data.get("vnIndexChangePercent")
+                adv = data.get("advancers")
+                dec = data.get("decliners")
                 regime = (data.get("raw") or {}).get("marketRegime") if isinstance(data.get("raw"), dict) else None
                 breadth_raw = (data.get("raw") or {}).get("breadth") if isinstance(data.get("raw"), dict) else None
                 trading_date = (breadth_raw or {}).get("tradingDate") if isinstance(breadth_raw, dict) else None
                 when = f" (phiên {trading_date})" if trading_date else ""
 
-                parts_market = [
-                    f"**Tổng quan thị trường{when}:** VN-INDEX đạt {fmt_vi(vn_val)} điểm ({fmt_vi(vn_chg)}%).",
-                    f"**Độ rộng:** {adv} mã tăng / {dec} mã giảm.",
-                ]
+                if vn_val is None:
+                    index_text = "VN-INDEX chưa có dữ liệu."
+                else:
+                    index_text = f"VN-INDEX đạt {fmt_vi(vn_val)} điểm" + (f" ({fmt_vi(vn_chg)}%)." if vn_chg is not None else ".")
+                    raw_claims.append(RawStructuredClaim(claimText=f"VN-INDEX {vn_val} điểm", sequenceNo=seq, fieldPath="vnIndexValue", claimedValue=str(vn_val)))
+                    if vn_chg is not None:
+                        raw_claims.append(RawStructuredClaim(claimText=f"Độ biến động {vn_chg}%", sequenceNo=seq, fieldPath="vnIndexChangePercent", claimedValue=str(vn_chg)))
+                if adv is None or dec is None:
+                    breadth_text = "**Độ rộng:** chưa có dữ liệu."
+                else:
+                    breadth_text = f"**Độ rộng:** {adv} mã tăng / {dec} mã giảm."
+                    raw_claims.append(RawStructuredClaim(claimText=f"{adv} mã tăng", sequenceNo=seq, fieldPath="advancers", claimedValue=str(adv)))
+
+                parts_market = [f"**Tổng quan thị trường{when}:** {index_text}", breadth_text]
                 if regime:
                     parts_market.append(f"**Trạng thái:** {regime}.")
                 answer_parts.append(" ".join(parts_market))
-                raw_claims.append(RawStructuredClaim(claimText=f"VN-INDEX {vn_val} điểm", sequenceNo=seq, fieldPath="vnIndexValue", claimedValue=vn_val))
-                raw_claims.append(RawStructuredClaim(claimText=f"Độ biến động {vn_chg}%", sequenceNo=seq, fieldPath="vnIndexChangePercent", claimedValue=vn_chg))
-                raw_claims.append(RawStructuredClaim(claimText=f"{adv} mã tăng", sequenceNo=seq, fieldPath="advancers", claimedValue=adv))
 
             elif call.tool_name == ToolName.STOCK:
                 sym = data.get("symbol", "")

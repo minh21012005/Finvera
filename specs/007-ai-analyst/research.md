@@ -455,3 +455,25 @@ failure modes from portfolio output.
 was rejected because labels such as 'ROE very high' and 'concentration risk'
 are financial classifications users can act on. Duplicating the rules in Spring
 and Python was rejected because it creates two authorities.
+
+## R-017: Bounded Gemini calls and missing-not-zero templates (2026-12-28)
+
+**Decision**: Without a contract change:
+
+1. Gemini calls use the SDK's async surface with a per-call timeout
+   (`llm_call_timeout_seconds`), retry/fallback exists in one layer only, and the whole
+   `/analyst/ask` stream is bounded by `analyst_ask_timeout_seconds` (kept below Spring's
+   ask-timeout plus stale grace). Blocking embedding/Qdrant work runs off the event loop.
+2. Offline templates report a missing value as unavailable, never as `None` or `0`.
+
+**Rationale**: One blocking Gemini call stalled every concurrent request, and the offline
+MARKET template printed `None` when the tool omitted a field.
+
+**Attribution rules deliberately unchanged** (owner review 2026-12-28): a stricter verifier
+was drafted and reverted. The existing behaviour is intentional: an ONLINE answer whose
+claims are background evidence (`synthetic_claims`) keeps the model's full prose so the
+owner can read the whole analysis; numeric matching tolerates the model's rounding (Q-43);
+percent <-> decimal equivalence covers tool payloads that mix 0.1278 and 12.78 %; the
+cross-tool number fallback absorbs shifted tool sequence numbers. Known trade-off kept on
+record: an untagged answer can therefore be served with `claimCoverage: FULL` without each
+number being checked. Revisit only with an owner decision.

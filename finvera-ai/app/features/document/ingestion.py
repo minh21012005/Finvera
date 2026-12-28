@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from typing import Any, Dict, List, Optional
 import uuid
@@ -104,7 +105,7 @@ async def process_ingestion_job(
 
         # Generate embeddings
         chunk_texts = [c.content_text for c in chunks]
-        embeddings = embedding_adapter.embed_documents(chunk_texts)
+        embeddings = await asyncio.to_thread(embedding_adapter.embed_documents, chunk_texts)
 
         # Build Qdrant points
         points: List[qmodels.PointStruct] = []
@@ -129,7 +130,7 @@ async def process_ingestion_job(
             )
 
         # Upsert into Qdrant
-        qdrant_service.upsert_chunks(points)
+        await asyncio.to_thread(qdrant_service.upsert_chunks, points)
 
         classification_data: Optional[Dict[str, Any]] = None
         if item_type == "NEWS_ARTICLE":

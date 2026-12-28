@@ -22,10 +22,12 @@ class Settings(BaseSettings):
 
     # Gemini LLM & Embedding (ADR-0002, ADR-0008, research R-005)
     gemini_api_key: Optional[str] = None
-    gemini_generation_model: str = "gemini-3.6-flash"
-    gemini_embedding_model: str = "text-embedding-004"
+    gemini_generation_model: str = "gemini-helium"
+    # text-embedding-004 was shut down 2026-01-14; gemini-embedding-2 truncated to 768 keeps the
+    # Qdrant collection shape. The version bump excludes every vector written before the fix.
+    gemini_embedding_model: str = "gemini-embedding-2"
     embedding_dimension: int = 768
-    embedding_version: str = "gemini-embedding-v1"
+    embedding_version: str = "gemini-embedding-2-d768"
 
     # Qdrant Vector DB (research R-006)
     qdrant_url: Optional[str] = None
@@ -41,7 +43,11 @@ class Settings(BaseSettings):
     # Feature 015 / Q-55: sector-basis valuations on the owner's machine measured 8-18 s before the
     # bulk-peer fix and ~1-2 s after; 40 s keeps headroom for full-market universe scans (SCREENING, STRATEGY_SCAN).
     analyst_tool_call_timeout_seconds: float = 40.0
+    # Whole /analyst/ask budget. Must stay below Spring's ask-timeout + stale grace (60 s + 60 s),
+    # or a still-running answer is marked STALE_PROCESSING and its result discarded.
     analyst_ask_timeout_seconds: float = 90.0
+    # One Gemini request (tool proposal, screener conversion, or one synthesis stream).
+    llm_call_timeout_seconds: float = 45.0
 
     @field_validator("internal_api_key")
     @classmethod

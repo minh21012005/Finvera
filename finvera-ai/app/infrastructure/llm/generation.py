@@ -50,7 +50,8 @@ class GeminiGenerationAdapter:
     @property
     def candidate_models(self) -> List[str]:
         models = [self.model]
-        for m in ("gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.6-flash"):
+        # Fallbacks are documented, served model IDs (no floating "-latest" alias).
+        for m in ("gemini-3.8-flash", "gemini-3.5-flash-lite"):
             if m not in models:
                 models.append(m)
         return models
@@ -117,35 +118,17 @@ class GeminiGenerationAdapter:
             temperature=0.2,
         )
 
-        def _open_stream():
-            return self._client.models.generate_content_stream(
+        # Async SDK surface: a blocking call here would stall every request on the event loop.
+        # Retry/fallback lives in generate_stream_raw only (one layer, not nested).
+        yielded_any = False
+        blocked_reason = None
+        async with asyncio.timeout(settings.llm_call_timeout_seconds):
+            response_stream = await self._client.aio.models.generate_content_stream(
                 model=model or self.model,
                 contents=prompt,
                 config=config,
             )
-
-        yielded_any = False
-        blocked_reason = None
-
-        try:
-            response_stream = _open_stream()
-            for chunk in response_stream:
-                for cand in getattr(chunk, "candidates", None) or []:
-                    finish_reason = getattr(cand, "finish_reason", None)
-                    fr_str = getattr(finish_reason, "name", str(finish_reason)).upper()
-                    if fr_str not in ("NONE", "STOP", "FINISHREASON.STOP"):
-                        blocked_reason = fr_str
-                if chunk.text:
-                    yielded_any = True
-                    yield chunk.text
-        except Exception as first_exc:
-            delay = quota_retry_delay_seconds(first_exc)
-            if delay is None or yielded_any:
-                raise
-            logger.info("Gemini stream hit transient error (%s); retrying once in %.0fs", first_exc, delay)
-            await asyncio.sleep(delay)
-            response_stream = _open_stream()
-            for chunk in response_stream:
+            async for chunk in response_stream:
                 for cand in getattr(chunk, "candidates", None) or []:
                     finish_reason = getattr(cand, "finish_reason", None)
                     fr_str = getattr(finish_reason, "name", str(finish_reason)).upper()
@@ -201,10 +184,9 @@ class GeminiGenerationAdapter:
             response = None
             for model_name in self.candidate_models:
                 try:
-                    response = self._client.models.generate_content(
-                        model=model_name,
-                        contents=prompt,
-                        config=config,
+                    response = await asyncio.wait_for(
+                        self._client.aio.models.generate_content(model=model_name, contents=prompt, config=config),
+                        timeout=settings.llm_call_timeout_seconds,
                     )
                     break
                 except Exception as first:  # noqa: BLE001 - Q-51: honour the provider's retry hint once
@@ -213,10 +195,9 @@ class GeminiGenerationAdapter:
                         logger.info("Gemini quota hit for %s during tool proposal; retrying once in %.0fs", model_name, delay)
                         await asyncio.sleep(delay)
                         try:
-                            response = self._client.models.generate_content(
-                                model=model_name,
-                                contents=prompt,
-                                config=config,
+                            response = await asyncio.wait_for(
+                                self._client.aio.models.generate_content(model=model_name, contents=prompt, config=config),
+                                timeout=settings.llm_call_timeout_seconds,
                             )
                             break
                         except Exception as retry_err:

@@ -626,6 +626,8 @@ offline mode without an exception or invented classification.
 - [ ] T059 [US1] Validate/forward the coverage enum and render accurate non-colour coverage states in `finvera-be/src/main/java/com/minhnb/finvera_be/analyst/dto/AskAnalystDto.java`, `finvera-be/src/main/java/com/minhnb/finvera_be/analyst/service/AnalystService.java`, `finvera-fe/src/features/analyst/api/analyst.ts`, and `finvera-fe/src/features/analyst/components/AskAnalyst.tsx`
 - [ ] T060 [US1] Extend adversarial/expert-analysis evaluation coverage, run AI/backend/frontend quality gates, and record exact evidence in `finvera-ai/app/features/orchestration/tests/test_analyst_eval.py`, `specs/007-ai-analyst/quickstart.md`, and `docs/REMEDIATION_PLAN.md`
 
+- [x] T061 [US1] Apply R-017 (async Gemini with per-call and per-ask timeouts, blocking embedding/Qdrant work off the event loop, missing-not-zero offline MARKET template) in `finvera-ai/app/infrastructure/llm/generation.py`, `finvera-ai/app/api/internal_v1/analyst.py`, `finvera-ai/app/api/internal_v1/retrieval.py`, `finvera-ai/app/features/document/ingestion.py`, `finvera-ai/app/features/document/classification.py`, `finvera-ai/app/features/chat/service.py`, `finvera-ai/app/core/settings.py`. Attribution verifier unchanged by owner decision. Verified 2026-12-28: `uv run pytest` 190 passed, 1 skipped.
+
 ### Phase 9 dependencies
 
 `T051 -> T052 -> T053`; `T054 -> T055`; `T056 -> T057`; `T058 -> T059`.

@@ -1,6 +1,7 @@
 import hashlib
 import math
-from typing import List, Optional
+import os
+from typing import Any, List, Optional
 from app.core.settings import settings
 
 
@@ -8,7 +9,11 @@ class EmbeddingAdapter:
     """
     Embedding adapter interface and Gemini implementation (ADR-0008).
     Supports asymmetric task types: RETRIEVAL_DOCUMENT vs RETRIEVAL_QUERY.
-    Provides offline deterministic fallback when GEMINI_API_KEY is not configured (for unit/integration testing).
+
+    The deterministic pseudo-embedding is used ONLY when no real provider is configured
+    (no key, a mock/fixture key, or a pytest run). When a real provider is configured, a
+    provider failure raises: a hash vector served as if it were a semantic embedding makes
+    retrieval silently meaningless (it did, after text-embedding-004 was shut down).
     """
 
     def __init__(self, api_key: Optional[str] = None, model: Optional[str] = None):
@@ -17,64 +22,59 @@ class EmbeddingAdapter:
         self.dimension = settings.embedding_dimension
         self._client = None
 
-        if self.api_key and self.api_key != "mock" and self.api_key != "fixture":
-            try:
-                from google import genai
-                self._client = genai.Client(api_key=self.api_key)
-            except Exception:
-                self._client = None
+        if self.api_key and self.api_key not in ("mock", "fixture"):
+            # A real key that cannot build a client is a configuration fault: let it surface.
+            from google import genai
+            self._client = genai.Client(api_key=self.api_key)
+
+    @property
+    def is_online(self) -> bool:
+        return self._client is not None and not os.environ.get("PYTEST_CURRENT_TEST")
+
+    def _embed(self, text: str, task_type: str) -> List[float]:
+        from google.genai import types
+
+        response = self._client.models.embed_content(
+            model=self.model,
+            contents=text,
+            config=types.EmbedContentConfig(
+                task_type=task_type,
+                output_dimensionality=self.dimension,
+            ),
+        )
+        return self._values(response)
+
+    def _values(self, response: Any) -> List[float]:
+        # google-genai returns `embeddings` (a list, one per content), not `embedding`.
+        embeddings = getattr(response, "embeddings", None) or []
+        if not embeddings or not embeddings[0].values:
+            raise RuntimeError("Embedding provider returned no vector")
+        values = list(embeddings[0].values)
+        if len(values) != self.dimension:
+            raise RuntimeError(
+                f"Embedding provider returned {len(values)} dimensions, expected {self.dimension}"
+            )
+        return values
 
     def embed_documents(self, texts: List[str]) -> List[List[float]]:
         """Embeds document chunks with RETRIEVAL_DOCUMENT task type."""
         if not texts:
             return []
-
-        if self._client:
-            try:
-                # Use Google GenAI SDK
-                from google.genai import types
-                results: List[List[float]] = []
-                for text in texts:
-                    response = self._client.models.embed_content(
-                        model=self.model,
-                        contents=text,
-                        config=types.EmbedContentConfig(
-                            task_type="RETRIEVAL_DOCUMENT",
-                            output_dimensionality=self.dimension,
-                        ),
-                    )
-                    results.append(response.embedding.values)
-                return results
-            except Exception as e:
-                # Fall back to offline deterministic embedding on API failure in tests
-                pass
-
-        # Offline deterministic embedding fallback
+        if self.is_online:
+            return [self._embed(text, "RETRIEVAL_DOCUMENT") for text in texts]
         return [self._deterministic_pseudo_embedding(t) for t in texts]
 
     def embed_query(self, query: str) -> List[float]:
         """Embeds a search query with RETRIEVAL_QUERY task type."""
-        if self._client:
-            try:
-                from google.genai import types
-                response = self._client.models.embed_content(
-                    model=self.model,
-                    contents=query,
-                    config=types.EmbedContentConfig(
-                        task_type="RETRIEVAL_QUERY",
-                        output_dimensionality=self.dimension,
-                    ),
-                )
-                return response.embedding.values
-            except Exception:
-                pass
-
+        if self.is_online:
+            return self._embed(query, "RETRIEVAL_QUERY")
         return self._deterministic_pseudo_embedding(query)
 
     def _deterministic_pseudo_embedding(self, text: str) -> List[float]:
         """
-        Produces a normalized 768-dimensional pseudo-embedding derived deterministically
-        from text hash and word content, ensuring cosine similarity behaves predictably in tests.
+        Produces a normalized pseudo-embedding derived deterministically from text hash and
+        word content, so cosine similarity behaves predictably in tests. Never used when a
+        real provider is configured outside pytest.
         """
         words = set(text.lower().split())
         vector = [0.0] * self.dimension

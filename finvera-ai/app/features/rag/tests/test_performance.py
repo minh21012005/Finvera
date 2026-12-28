@@ -2,6 +2,7 @@ import time
 import uuid
 import pytest
 from qdrant_client import QdrantClient
+from app.core.settings import settings
 from app.infrastructure.llm.embedding import EmbeddingAdapter
 from app.infrastructure.qdrant.collection import QdrantService
 from app.features.rag import retrieval
@@ -41,7 +42,7 @@ def test_retrieval_latency_baseline(monkeypatch):
                     "document_type": "ANNUAL_REPORT",
                     "publication_date": "2025-01-01",
                     "content_hash": f"hash_{i}",
-                    "embedding_version": "gemini-embedding-v1",
+                    "embedding_version": settings.embedding_version,
                 },
             )
         )
