@@ -252,6 +252,25 @@ service. Raw deltas are transient display data and are not a verified answer.
 emitter I/O failure. Any process crash can leave `PROCESSING`; startup/read-side
 reconciliation marks exchanges older than the ask timeout plus grace as failed.
 
+**Amendment (2026-12-28, owner: a long task must not lose its result)**: the
+implementation diverged from this decision. Spring marked an exchange
+`CANCELLED/CLIENT_DISCONNECTED` on any emitter error, and an SSE send failure
+aborted the AI stream, so closing the tab or a network drop discarded the answer.
+Conformance restored:
+
+- An emitter error only increments `finvera.analyst.conversation.client-disconnected`;
+  the relay stops sending but keeps reading the AI stream, and the final result is
+  persisted `COMPLETED`.
+- Explicit stop now reaches the server through the additive endpoint
+  `POST /analyst/conversations/{conversationId}/exchanges/{exchangeId}/cancel`
+  (owner-scoped, idempotent, `CANCELLED/CLIENT_CANCELLED`), which the UI "Dừng"
+  button calls before aborting the fetch; a late AI result cannot overwrite it.
+- Timeout budget raised with specs/007 R-017: Spring ask-timeout 600 s, SSE 660 s.
+
+Validation: `AnalystServiceTests.processAskStream_clientDisconnect_stillPersistsFinalResult`,
+`AnalystConversationServiceTests.explicitCancelMarksCancelledKeepsItTerminalAndFreesTheConversation`,
+`anotherOwnerCannotCancelAnExchange`; backend 885/885.
+
 ## R-010 — Compatibility and rollout
 
 **Decision**: Add conversation APIs without changing the behavior of

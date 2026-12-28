@@ -233,4 +233,55 @@ class AnalystConversationServiceTests {
         return new PublicFinalEventDto(answer, List.of(), List.of(), false, List.of(), false,
                 "orchestration-v1", "ONLINE", "MODEL", ClaimCoverage.FULL);
     }
+
+    @Test
+    void explicitCancelMarksCancelledKeepsItTerminalAndFreesTheConversation() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger invocations=new java.util.concurrent.atomic.AtomicInteger();
+        AtomicReference<AnalystService.StreamLifecycle> firstLifecycle=new AtomicReference<>();
+        AtomicReference<AnalystService.StreamLifecycle> latestLifecycle=new AtomicReference<>();
+        doAnswer(invocation -> {
+            firstLifecycle.compareAndSet(null, invocation.getArgument(4));
+            latestLifecycle.set(invocation.getArgument(4));
+            invocations.incrementAndGet();
+            return null;
+        }).when(analystService).processAskStream(eq(OWNER), any(), any(), any(), any());
+
+        service.ask(OWNER, new ConversationAskRequest(null, UUID.randomUUID(), "Câu hỏi dài", null));
+        for (int i=0; i<100 && invocations.get()<1; i++) Thread.sleep(20);
+        UUID conversationId=service.list(OWNER, null, 20).items().getFirst().id();
+        UUID exchangeId=service.read(OWNER, conversationId, null, 50).items().getFirst().id();
+
+        service.cancelExchange(OWNER, conversationId, exchangeId);
+        // Kết quả AI đến sau khi đã dừng không được ghi đè trạng thái cuối.
+        firstLifecycle.get().onFinal(finalResult("Đến muộn"));
+        var cancelled=service.read(OWNER, conversationId, null, 50).items().getFirst();
+        assertThat(cancelled.status()).isEqualTo("CANCELLED");
+        assertThat(cancelled.failureCode()).isEqualTo("CLIENT_CANCELLED");
+
+        service.ask(OWNER, new ConversationAskRequest(conversationId, UUID.randomUUID(), "Câu tiếp theo", null));
+        for (int i=0; i<100 && invocations.get()<2; i++) Thread.sleep(20);
+        assertThat(invocations.get()).isEqualTo(2);
+        latestLifecycle.get().onFailure("TEST_END");
+    }
+
+    @Test
+    void anotherOwnerCannotCancelAnExchange() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger invocations=new java.util.concurrent.atomic.AtomicInteger();
+        AtomicReference<AnalystService.StreamLifecycle> lifecycle=new AtomicReference<>();
+        doAnswer(invocation -> {
+            lifecycle.set(invocation.getArgument(4));
+            invocations.incrementAndGet();
+            return null;
+        }).when(analystService).processAskStream(eq(OWNER), any(), any(), any(), any());
+
+        service.ask(OWNER, new ConversationAskRequest(null, UUID.randomUUID(), "Câu hỏi", null));
+        for (int i=0; i<100 && invocations.get()<1; i++) Thread.sleep(20);
+        UUID conversationId=service.list(OWNER, null, 20).items().getFirst().id();
+        UUID exchangeId=service.read(OWNER, conversationId, null, 50).items().getFirst().id();
+
+        assertThatThrownBy(() -> service.cancelExchange(UUID.randomUUID(), conversationId, exchangeId))
+                .isInstanceOf(ConversationNotFoundException.class);
+        assertThat(service.read(OWNER, conversationId, null, 50).items().getFirst().status()).isEqualTo("PROCESSING");
+        lifecycle.get().onFailure("TEST_END");
+    }
 }

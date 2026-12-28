@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -319,5 +320,36 @@ class AnalystServiceTests {
 
         verify(queryService).recordQueryStart(any(UUID.class), eq(ownerId), eq(AnalystRequestType.EXPLAIN), eq("Explain RISK_FACTOR (VND)"));
         verify(queryService).recordQueryCompletion(any(UUID.class), eq(AnalystQueryOutcome.FAILED), eq(false));
+    }
+
+    @Test
+    void processAskStream_clientDisconnect_stillPersistsFinalResult() throws Exception {
+        // specs/029 R-009: rớt kết nối không được làm mất kết quả; luồng AI vẫn được đọc hết.
+        UUID ownerId = UUID.randomUUID();
+        String deltaJson = "data: {\"type\":\"delta\",\"textDelta\":\"Phân tích\"}";
+        String finalJson = "data: {\"type\":\"final\",\"final\":{\"answer\":\"Phân tích xong\",\"structuredClaims\":[],\"documentClaims\":[],\"refused\":false,\"toolCalls\":[],\"toolCallBoundReached\":false,\"ruleVersion\":\"orchestration-v1\",\"claimCoverage\":\"NONE\"}}";
+        doAnswer(invocation -> {
+            Consumer<String> consumer = invocation.getArgument(1);
+            consumer.accept(deltaJson);
+            consumer.accept(finalJson);
+            return null;
+        }).when(aiClient).streamAsk(any(), any());
+
+        SseEmitter emitter = mock(SseEmitter.class);
+        doThrow(new java.io.IOException("Broken pipe")).when(emitter).send(any(SseEmitter.SseEventBuilder.class));
+        java.util.concurrent.atomic.AtomicReference<PublicFinalEventDto> persisted = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<String> failure = new java.util.concurrent.atomic.AtomicReference<>();
+        AnalystService.StreamLifecycle lifecycle = new AnalystService.StreamLifecycle() {
+            @Override public void onFinal(PublicFinalEventDto result) { persisted.set(result); }
+            @Override public void onFailure(String reasonCode) { failure.set(reasonCode); }
+        };
+
+        analystService.processAskStream(ownerId, new AskAnalystRequest("Phân tích FPT", "FPT", List.of()),
+                emitter, UUID.randomUUID(), lifecycle);
+
+        assertThat(persisted.get()).isNotNull();
+        assertThat(persisted.get().answer()).isEqualTo("Phân tích xong");
+        assertThat(failure.get()).isNull();
+        verify(queryService).recordQueryCompletion(any(UUID.class), eq(AnalystQueryOutcome.COMPLETED), eq(false));
     }
 }

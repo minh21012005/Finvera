@@ -9,7 +9,6 @@ import com.minhnb.finvera_be.analyst.domain.ToolName;
 import com.minhnb.finvera_be.analyst.dto.AskAnalystDto.*;
 import com.minhnb.finvera_be.analyst.provider.AnalystAiClient;
 import com.minhnb.finvera_be.research.service.RetrievalService;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -177,6 +176,8 @@ public class AnalystService {
         Map<Integer, String> toolSeqToName = new HashMap<>();
         List<ToolCallEventDto> recordedToolCalls = new ArrayList<>();
         AtomicBoolean finalReceived = new AtomicBoolean(false);
+        // Trình duyệt có thể ngắt giữa chừng; vẫn đọc hết luồng AI để kết quả cuối được lưu (specs/029 R-009).
+        AtomicBoolean clientGone = new AtomicBoolean(false);
 
         try {
             aiClient.streamAsk(internalRequest, line -> {
@@ -220,11 +221,11 @@ public class AnalystService {
                                 null);
 
                         // Relay tool_call verbatim
-                        emitter.send(SseEmitter.event().data(json));
+                        relay(emitter, json, clientGone);
 
                     } else if ("delta".equals(type)) {
                         // Relay delta verbatim
-                        emitter.send(SseEmitter.event().data(json));
+                        relay(emitter, json, clientGone);
 
                     } else if ("final".equals(type)) {
                         JsonNode finalNode = node.get("final");
@@ -290,7 +291,7 @@ public class AnalystService {
                                 "type", "final",
                                 "final", publicFinal);
 
-                        emitter.send(SseEmitter.event().data(objectMapper.writeValueAsString(publicFinalEnvelope)));
+                        relay(emitter, objectMapper.writeValueAsString(publicFinalEnvelope), clientGone);
 
                         AnalystQueryOutcome outcome = publicFinal.refused()
                                 ? AnalystQueryOutcome.REFUSED
@@ -302,7 +303,7 @@ public class AnalystService {
                                 outcome,
                                 publicFinal.toolCallBoundReached());
                     }
-                } catch (IOException e) {
+                } catch (Exception e) {
                     throw new StreamProcessingException(e);
                 }
             });
@@ -326,6 +327,17 @@ public class AnalystService {
                 emitter.complete();
             } catch (Exception ignored) {
             }
+        }
+    }
+
+    /** Gửi một sự kiện SSE; nếu trình duyệt đã ngắt thì bỏ qua các lần gửi sau nhưng không dừng xử lý. */
+    private void relay(SseEmitter emitter, String data, AtomicBoolean clientGone) {
+        if (clientGone.get()) return;
+        try {
+            emitter.send(SseEmitter.event().data(data));
+        } catch (Exception disconnected) {
+            clientGone.set(true);
+            log.info("Analyst client disconnected; continuing so the final result is persisted");
         }
     }
 

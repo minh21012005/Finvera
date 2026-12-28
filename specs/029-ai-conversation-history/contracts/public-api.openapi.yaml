@@ -118,6 +118,28 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/ConversationConflict' }
 
+  /analyst/conversations/{conversationId}/exchanges/{exchangeId}/cancel:
+    post:
+      tags: [Analyst Conversations]
+      operationId: cancelAnalystConversationExchange
+      summary: Explicitly stop an owned processing exchange (research R-009).
+      description: >-
+        Marks a PROCESSING exchange CANCELLED with failureCode CLIENT_CANCELLED and frees
+        the conversation for the next question. Idempotent: an exchange that is already
+        terminal keeps its state. A transport disconnect without this call does not cancel;
+        the server finishes and persists the result.
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+        - name: exchangeId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Cancelled, or already terminal. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
 components:
   securitySchemes:
     sessionCookie:

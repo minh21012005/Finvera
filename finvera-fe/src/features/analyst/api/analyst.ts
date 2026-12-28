@@ -181,6 +181,17 @@ export async function deleteConversationExchange(conversationId: string, exchang
   }
 }
 
+/** Dừng tường minh một lượt đang xử lý; server đánh dấu CANCELLED và mở khoá hội thoại. */
+export async function cancelConversationExchange(conversationId: string, exchangeId: string): Promise<void> {
+  const response = await fetch(`/api/v1/analyst/conversations/${conversationId}/exchanges/${exchangeId}/cancel`, {
+    method: 'POST', credentials: 'same-origin', headers: await csrfHeaders(),
+  });
+  if (!response.ok) {
+    const problem = await response.json().catch(() => ({}));
+    throw new Error(problem.detail || problem.title || `Không thể dừng lượt hội thoại (${response.status})`);
+  }
+}
+
 export async function streamConversationAsk(request: ConversationAskRequest,
   callbacks: ConversationCallbacks, signal?: AbortSignal): Promise<void> {
   let response: Response;

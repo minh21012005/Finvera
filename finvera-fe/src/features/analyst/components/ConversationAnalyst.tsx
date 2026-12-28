@@ -4,7 +4,7 @@ import { ConversationSidebar } from './ConversationSidebar';
 import { ConversationTranscript } from './ConversationTranscript';
 import { SupportedToolsModal } from './SupportedToolsModal';
 import {
-  deleteConversation, deleteConversationExchange, getConversationExchanges, listConversations, renameConversation,
+  cancelConversationExchange, deleteConversation, deleteConversationExchange, getConversationExchanges, listConversations, renameConversation,
   streamConversationAsk, type ConversationExchange, type ConversationSummary,
 } from '../api/analyst';
 
@@ -301,6 +301,10 @@ export const ConversationAnalyst: React.FC = () => {
                     type="button"
                     onClick={() => {
                       const targetId = activeExchangeIdRef.current;
+                      // Báo server dừng thật; chỉ ngắt kết nối thì server vẫn chạy tiếp và lưu kết quả.
+                      if (selectedId && targetId && !targetId.startsWith('pending-')) {
+                        void cancelConversationExchange(selectedId, targetId).catch(() => undefined);
+                      }
                       abortRef.current?.abort();
                       setExchanges((old) =>
                         old.map((x) =>

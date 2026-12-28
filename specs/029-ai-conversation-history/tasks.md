@@ -228,6 +228,8 @@ retention without leaking or orphaning private content.
       Verify: from service roots, `.\mvnw.cmd test`; `uv run pytest` and `uv run python -m compileall .`; `npm run lint`, `npm run build`, and `npm test` all pass with exact totals recorded
       Depends: T093
 
+- [x] T095 [FR-009, SEC-001, SC-008] Apply research R-009 amendment: transport disconnect keeps processing and persists the final result; explicit stop via `POST /api/v1/analyst/conversations/{conversationId}/exchanges/{exchangeId}/cancel` in `finvera-be/src/main/java/com/minhnb/finvera_be/analyst/service/AnalystConversationService.java`, `AnalystService.java`, `controller/AnalystConversationController.java`, `finvera-fe/src/features/analyst/api/analyst.ts`, `components/ConversationAnalyst.tsx`; contract `contracts/public-api.openapi.yaml`. Verified 2026-12-28: backend 885/885, FE lint/build + 196/196.
+
 ## Dependencies and Parallel Execution
 
 ### Phase Dependencies

@@ -105,12 +105,13 @@ public class AnalystConversationService {
 
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
         emitter.onTimeout(() -> fail(prepared.exchangeId(), ownerId, "STREAM_TIMEOUT"));
-        emitter.onError(error -> cancel(prepared.exchangeId(), ownerId));
-        emitter.onCompletion(() -> cancel(prepared.exchangeId(), ownerId));
+        // specs/029 R-009: mất kết nối (đóng tab, reload, rớt mạng) KHÔNG huỷ câu hỏi; server chạy tiếp
+        // và lưu kết quả cuối. Chỉ yêu cầu dừng tường minh (cancelExchange) mới đánh dấu CANCELLED.
+        emitter.onError(error -> meters.counter("finvera.analyst.conversation.client-disconnected").increment());
         try {
             send(emitter, accepted(prepared));
         } catch (RuntimeException sendFailure) {
-            cancel(prepared.exchangeId(), ownerId);
+            cancel(prepared.exchangeId(), ownerId, "CLIENT_DISCONNECTED");
             throw sendFailure;
         }
         if (prepared.replayFinal() != null) {
@@ -267,10 +268,21 @@ public class AnalystConversationService {
         }
     }
 
-    private void cancel(UUID exchangeId, UUID ownerId) {
+    /**
+     * Dừng tường minh từ người dùng (specs/029 R-009). Chỉ lượt đang PROCESSING chuyển sang CANCELLED;
+     * lượt đã kết thúc giữ nguyên (idempotent). Kết quả AI về sau bị bỏ vì trạng thái cuối là bất biến.
+     */
+    public void cancelExchange(UUID ownerId, UUID conversationId, UUID exchangeId) {
+        exchanges.findByIdAndOwnerId(exchangeId, ownerId)
+                .filter(e -> e.getConversationId().equals(conversationId))
+                .orElseThrow(ConversationNotFoundException::new);
+        cancel(exchangeId, ownerId, "CLIENT_CANCELLED");
+    }
+
+    private void cancel(UUID exchangeId, UUID ownerId, String code) {
         Boolean transitioned = transactions.execute(status -> exchanges.findByIdAndOwnerId(exchangeId, ownerId)
                 .map(e -> {
-                    if (!e.fail("CLIENT_DISCONNECTED", ConversationExchangeStatus.CANCELLED, clock.instant())) return false;
+                    if (!e.fail(code, ConversationExchangeStatus.CANCELLED, clock.instant())) return false;
                     exchanges.save(e);
                     return true;
                 }).orElse(false));

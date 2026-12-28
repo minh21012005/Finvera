@@ -41,8 +41,10 @@ new context-rule version and updated evaluation evidence.
 - The system persists `PROCESSING` before emitting the first `accepted` event.
 - Provider, tool, or orchestration failure becomes `FAILED` with a sanitized
   reason code. Partial deltas never become a completed stored answer.
-- A client disconnect observed by Spring becomes `CANCELLED`; if completion
-  wins the race, the immutable terminal state remains `COMPLETED`.
+- A client disconnect (tab closed, reload, network drop) does not cancel: the
+  server keeps reading the AI stream and persists the final result. Only the
+  explicit stop endpoint (`.../exchanges/{exchangeId}/cancel`, UI "Dừng") marks
+  `CANCELLED/CLIENT_CANCELLED`; a late result cannot overwrite it.
 - A processing exchange older than `ask-timeout + stale-grace` becomes
   `FAILED/STALE_PROCESSING` when the next request for that owned conversation
   is prepared.
